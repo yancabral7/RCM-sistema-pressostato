@@ -1,0 +1,76 @@
+const int Rpressostato = 27;  // entrada: contato do pressostato
+const int Epressostato = 26;  // saída: pulso para o mini contador
+const int Sbomba       = 25;  // saída: relé da bomba
+const int Signicao     = 33;  // saída: pulso de ignição (2 s)
+const int Sinjecao     = 32;  // saída: injeção de combustível (travada)
+const int Rdesliga     = 14;  // entrada: desliga a injeção
+const int Roleo        = 13;  // entrada: sensor de pressão do óleo (outro fio no GND)
+
+const unsigned long TEMPO_IGNICAO = 2000;    // ms
+const unsigned long TEMPO_LIBERA_OLEO = 20000;  // ms sem sinal para liberar
+
+bool estadoAnterior = false;
+bool ignicaoAtiva = false;
+bool injecaoAtiva = false;
+bool bloqueioOleo = false;
+unsigned long inicioIgnicao = 0;
+unsigned long ultimoSinalOleo = 0;
+
+void setup() {
+  pinMode(Rpressostato, INPUT_PULLUP);
+  pinMode(Rdesliga, INPUT_PULLUP);
+  pinMode(Roleo, INPUT_PULLUP);
+  pinMode(Epressostato, OUTPUT);
+  pinMode(Sbomba, OUTPUT);
+  pinMode(Signicao, OUTPUT);
+  pinMode(Sinjecao, OUTPUT);
+  digitalWrite(Epressostato, LOW);
+  digitalWrite(Sbomba, LOW);
+  digitalWrite(Signicao, LOW);
+  digitalWrite(Sinjecao, LOW);
+}
+
+void loop() {
+  bool fechado = digitalRead(Rpressostato) == LOW;
+  bool desliga = digitalRead(Rdesliga) == LOW;
+  bool oleoAtivo = digitalRead(Roleo) == LOW;
+
+  // Sensor de óleo: ativo bloqueia; só libera após 20 s sem sinal
+  if (oleoAtivo) {
+    bloqueioOleo = true;
+    ultimoSinalOleo = millis();
+  } else if (bloqueioOleo && millis() - ultimoSinalOleo >= TEMPO_LIBERA_OLEO) {
+    bloqueioOleo = false;
+  }
+
+  // Transição aberto -> fechado
+  if (fechado && !estadoAnterior) {
+    digitalWrite(Epressostato, HIGH);   // pulso do contador
+    delay(50);
+    digitalWrite(Epressostato, LOW);
+
+    if (!bloqueioOleo) {                // ignição só se o óleo não bloqueia
+      digitalWrite(Signicao, HIGH);
+      ignicaoAtiva = true;
+      inicioIgnicao = millis();
+    }
+
+    injecaoAtiva = true;
+  }
+
+  // Fim do pulso de ignição (ou corte se o óleo ativar durante o pulso)
+  if (ignicaoAtiva && (bloqueioOleo || millis() - inicioIgnicao >= TEMPO_IGNICAO)) {
+    digitalWrite(Signicao, LOW);
+    ignicaoAtiva = false;
+  }
+
+  if (desliga) {
+    injecaoAtiva = false;
+  }
+
+  digitalWrite(Sinjecao, injecaoAtiva ? HIGH : LOW);
+  digitalWrite(Sbomba, fechado ? HIGH : LOW);
+
+  estadoAnterior = fechado;
+  delay(20);
+}
